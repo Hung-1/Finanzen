@@ -170,13 +170,14 @@ async function setPin(pin){encSalt=crypto.getRandomValues(new Uint8Array(16));cr
 function removePin(){cryptoKey=null;encSalt=null;pinLen=0;save();render()}
 
 let tab='uebersicht',ym=today().slice(0,7);
-let openSec={fix:true,var:true};try{openSec=Object.assign(openSec,JSON.parse(localStorage.getItem('finanzen.ui')||'{}'))}catch(e){}
+let openSec={fix:true,var:true,inc:true,once:true};try{openSec=Object.assign(openSec,JSON.parse(localStorage.getItem('finanzen.ui')||'{}'))}catch(e){}
 document.addEventListener('toggle',e=>{const d=e.target;if(!d.dataset||!d.dataset.sec)return;openSec[d.dataset.sec]=d.open;try{localStorage.setItem('finanzen.ui',JSON.stringify(openSec))}catch(err){}},true);
-const monthly=it=>it.amount*(INT[it.interval]||INT.m)[1];
+const monthly=it=>it.interval==='o'?0:it.amount*(INT[it.interval]||INT.m)[1];
+const incOf=it=>it.interval==='o'?(it.month===ym?it.amount:0):monthly(it);
 const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 
 function calc(){
-  const inc=sum(S.income,monthly),fix=sum(S.fixed,monthly);
+  const inc=sum(S.income,incOf),fix=sum(S.fixed,monthly);
   const vars=S.variable.filter(v=>v.date.startsWith(ym));
   const vr=sum(vars,v=>v.amount),sav=sum(S.goals,g=>sum(g.deposits.filter(x=>x.src!=='other'&&x.date.startsWith(ym)),x=>x.amount));
   return{inc,fix,vars,vr,sav,free:inc-fix-vr-sav};
@@ -219,10 +220,15 @@ ausgaben(){
     vs.length?vs.map(v=>`<button class="row" type="button" data-act="edit-variable" data-id="${v.id}"><span class="t">${esc(v.name||v.cat)}<small>${new Date(v.date).toLocaleDateString('de-DE',{day:'2-digit',month:'short'})} · ${esc(v.cat)}</small></span><span class="num">${fmt(v.amount)}</span></button>`).join(''):'<div class="empty">Keine Einträge im '+esc(mName(ym))+'.</div>','+ Variable Ausgabe');
 },
 einnahmen(){
-  return `<h2>Einnahmen <span class="num">${fmt(sum(S.income,monthly))} / Monat</span></h2>
-  <div class="rows">${S.income.length?S.income.map(i=>`<button class="row" type="button" data-act="edit-income" data-id="${i.id}"><span class="t">${esc(i.name)}<small>${fmt(i.amount)} ${INT[i.interval][0]}</small></span><span class="num">${fmt(monthly(i))}</span></button>`).join(''):'<div class="empty">Noch kein Einkommen eingetragen, z. B. Gehalt (netto), Kindergeld, Nebenjob.</div>'}</div>
-  <div class="btns"><button class="btn ghost" type="button" data-act="add-income">+ Einnahme</button></div>
-  <p class="note" style="margin-top:20px">Jährliche oder vierteljährliche Beträge werden auf den Monat umgerechnet.</p>`;
+  const reg=S.income.filter(i=>i.interval!=='o').sort((a,b)=>monthly(b)-monthly(a));
+  const once=S.income.filter(i=>i.interval==='o'&&i.month===ym).sort((a,b)=>b.amount-a.amount);
+  const sec=(k,title,total,count,body)=>`<details class="sec" data-sec="${k}"${openSec[k]?' open':''}><summary><span class="chev" aria-hidden="true"></span><span class="st">${title} <small>${count}</small></span><span class="num">${total}</span></summary><div class="rows compact">${body}</div></details>`;
+  const row=(i,amt,meta)=>`<button class="row" type="button" data-act="edit-income" data-id="${i.id}"><span class="t">${esc(i.name)}${meta?`<small>${meta}</small>`:''}</span><span class="num">${fmt(amt)}</span></button>`;
+  return `<div class="hero" style="padding-bottom:0"><small>Einnahmen im ${esc(mName(ym).split(' ')[0])}</small><div class="big num" style="margin-bottom:4px">${fmt(calc().inc)}</div></div>`
+  +sec('inc','Regelmäßig',fmt(sum(reg,monthly))+' / Monat',reg.length,reg.length?reg.map(i=>row(i,monthly(i),i.interval!=='m'?fmt(i.amount)+' '+INT[i.interval][0]:'')).join(''):'<div class="empty">Noch kein regelmäßiges Einkommen, z. B. Gehalt (netto), Kindergeld.</div>')
+  +sec('once','Einmalig im '+esc(mName(ym).split(' ')[0]),fmt(sum(once,i=>i.amount)),once.length,once.length?once.map(i=>row(i,i.amount,'einmalig')).join(''):'<div class="empty">Keine einmaligen Einnahmen in diesem Monat, z. B. Weihnachtsgeld, Steuererstattung.</div>')
+  +`<div class="btns" style="margin-top:14px"><button class="btn ghost" type="button" data-act="add-income">+ Einnahme</button></div>
+  <p class="note" style="margin-top:20px">Regelmäßige Beträge (z. B. jährlich) werden auf den Monat umgerechnet. Einmalige Einnahmen zählen nur in ihrem Monat.</p>`;
 },
 ziele(){
   return `<h2>Sparziele <span class="num">${fmt(sum(S.goals,savedOf))} gespart</span></h2>
@@ -273,7 +279,7 @@ function depList(g){
 
 const intOpts=Object.entries(INT).map(([k,v])=>[k,v[0]]);
 const FORMS={
-  income:{list:'income',title:'Einnahme',fields:[['name','Bezeichnung','text'],['amount','Betrag (netto)','money'],['interval','Rhythmus','select',intOpts]],def:()=>({interval:'m'})},
+  income:{list:'income',title:'Einnahme',fields:[['name','Bezeichnung','text'],['amount','Betrag (netto)','money'],['interval','Rhythmus','select',[...intOpts,['o','einmalig']]],['month','Monat','month']],def:()=>({interval:'m',month:ym})},
   fixed:{list:'fixed',title:'Fixkosten',fields:[['name','Bezeichnung','text'],['amount','Betrag','money'],['interval','Rhythmus','select',intOpts],['cat','Kategorie','select',FIXCATS.map(c=>[c,c])]],def:()=>({interval:'m',cat:'Wohnen'})},
   variable:{list:'variable',title:'Variable Ausgabe',fields:[['amount','Betrag','money'],['cat','Kategorie','select',VARCATS.map(c=>[c,c])],['name','Notiz (optional)','text'],['date','Datum','date']],def:()=>({cat:'Lebensmittel',date:ym===today().slice(0,7)?today():ym+'-01'})},
   goal:{list:'goals',title:'Sparziel',fields:[['name','Bezeichnung','text'],['target','Zielbetrag','money'],['start','Startbetrag (schon gespart)','money'],['rate','Monatliche Sparrate','money'],['deadline','Zieldatum (optional)','month']],def:()=>({start:0,rate:0,deposits:[]})}
@@ -288,7 +294,7 @@ function openForm(kind,id){
   const F=FORMS[kind],item=id?S[F.list].find(x=>x.id===id):F.def();
   const val=k=>item[k]??'';
   openSheet(`<h3>${F.title} ${id?'bearbeiten':'hinzufügen'}</h3>
-    ${F.fields.map(([k,l,t,o])=>`<label for="f_${k}">${l}</label>`+(t==='select'?`<select id="f_${k}" name="${k}">${o.map(([v,n])=>`<option value="${esc(v)}"${val(k)===v?' selected':''}>${esc(n)}</option>`).join('')}</select>`:`<input id="f_${k}" name="${k}" ${t==='money'?`inputmode="decimal" placeholder="0,00" value="${val(k)!==''?String(val(k)).replace('.',','):''}"`:`type="${t}" value="${esc(val(k))}"`} autocomplete="off">`)).join('')}
+    ${F.fields.map(([k,l,t,o])=>`<div data-f="${k}"><label for="f_${k}">${l}</label>`+(t==='select'?`<select id="f_${k}" name="${k}">${o.map(([v,n])=>`<option value="${esc(v)}"${val(k)===v?' selected':''}>${esc(n)}</option>`).join('')}</select>`:`<input id="f_${k}" name="${k}" ${t==='money'?`inputmode="decimal" placeholder="0,00" value="${val(k)!==''?String(val(k)).replace('.',','):''}"`:`type="${t}" value="${esc(val(k))}"`} autocomplete="off">`)+'</div>').join('')}
     <div class="err" id="ferr"></div>
     <div class="btns"><button class="btn" type="submit">Speichern</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button>${id?'<button class="btn danger" type="button" data-act="del">Löschen</button>':''}</div>`,
   fd=>{
@@ -296,11 +302,14 @@ function openForm(kind,id){
     for(const[k,l,t]of F.fields){let v=fd.get(k)??'';if(t==='money'){if(v===''&&k!=='amount'&&k!=='target'){v=0}else{v=parseMoney(v);if(!(v>=0)||((k==='amount'||k==='target')&&!v))return `Bitte bei „${l}“ einen gültigen Betrag eingeben.`}}o[k]=typeof v==='string'?v.trim():v}
     if('name' in o&&!o.name&&kind!=='variable')return 'Bitte eine Bezeichnung eingeben.';
     if(kind==='variable'&&!o.date)return 'Bitte ein Datum wählen.';
+    if(kind==='income'){if(o.interval==='o'){if(!o.month)return 'Bitte den Monat wählen.'}else o.month=''}
     if(id)Object.assign(item,o);else S[F.list].push({id:uid(),...(kind==='goal'?{deposits:[]}:{}),...o});
     if(kind==='variable')ym=o.date.slice(0,7);
+    if(kind==='income'&&o.interval==='o')ym=o.month;
     save();
   });
   form.dataset.kind=kind;form.dataset.id=id||'';
+  if(kind==='income'){const sel=form.querySelector('#f_interval'),w=form.querySelector('[data-f=month]');if(!item.month)form.querySelector('#f_month').value=ym;const up=()=>{w.hidden=sel.value!=='o'};sel.addEventListener('change',up);up()}
 }
 
 function confirmSheet(text,label,fn){openSheet(`<h3>${text}</h3><div class="btns"><button class="btn danger" type="submit">${label}</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button></div>`,()=>{fn()})}
