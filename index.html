@@ -14,6 +14,7 @@
 --bg:light-dark(#f7f7f8,#0b0b0c);--card:light-dark(#ffffff,#161618);--ink:light-dark(#111113,#f2f2f3);--mute:light-dark(#8a8a92,#8d8d96);
 --zone:light-dark(#efeff1,#1f1f22);--line:light-dark(#ececef,#242427);--blue:#2f6bff;--blue2:light-dark(#2f6bff,#6f97ff);
 --fix:light-dark(#111113,#f2f2f3);--var:light-dark(#a4a4ac,#6c6c74);--save:#2f6bff;--neg:light-dark(#d92d3a,#ff6b74);--btn:light-dark(#111113,#f2f2f3);--btnink:light-dark(#fff,#111113)}
+:root{--c1:#2f6bff;--c2:light-dark(#111113,#f2f2f3);--c3:light-dark(#a4a4ac,#6c6c74);--c4:#1fa68a;--c5:#e0662a;--c6:#8a5cf6}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",Roboto,sans-serif;overflow-x:clip;padding-bottom:calc(110px + env(safe-area-inset-bottom));-webkit-font-smoothing:antialiased}
@@ -79,6 +80,14 @@ h2 .num{font-weight:500}
 .seg2 button{border:0;background:none;font-family:inherit;font-size:14px;font-weight:600;color:var(--mute);min-height:40px;border-radius:11px;cursor:pointer}
 .seg2 button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .acct .btns{flex-wrap:nowrap}.acct .btns .btn{flex:1 1 0;padding:0 6px;font-size:14px}
+.dm{flex:1;min-width:0;display:flex;align-items:center;gap:10px;background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer;min-height:44px}.dm:active{opacity:.55}
+.pwrap{display:flex;flex-direction:column;align-items:center;gap:14px;margin:6px 0 16px}
+.pie svg{width:min(190px,56vw);height:auto;display:block}
+.plegend{width:100%;display:grid;gap:2px}
+.plegend div{display:flex;align-items:center;gap:10px;font-size:14px;min-height:30px}
+.plegend .t{flex:1}.plegend .pc{width:3.2em;text-align:right;color:var(--mute)}
+.plegend b,.dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+.dot{margin-right:8px}
 .bal{font-size:24px;font-weight:700;letter-spacing:-.02em}
 .deps{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}
 .deps summary,.deps .dh{font-size:13px;font-weight:600;color:var(--mute);padding:8px 0;cursor:pointer}
@@ -157,8 +166,9 @@ const shiftM=(ym,d)=>{const[y,m]=ym.split('-').map(Number);const t=new Date(y,m-
 const monthsBetween=(a,b)=>{const[ay,am]=a.split('-').map(Number),[by,bm]=b.split('-').map(Number);return(by-ay)*12+(bm-am)};
 
 let storageOk=true;
-const empty=()=>({income:[],fixed:[],variable:[],goals:[],accounts:[]});
-const norm=d=>{d=Object.assign(empty(),d);d.goals.forEach(g=>{if(!Array.isArray(g.deposits)){g.deposits=[];g.start=+g.saved||0}delete g.saved;g.start=+g.start||0});d.accounts=Array.isArray(d.accounts)?d.accounts:[];d.accounts.forEach(a=>{if(!Array.isArray(a.deposits))a.deposits=[];a.start=+a.start||0});return d};
+const empty=()=>({income:[],fixed:[],variable:[],goals:[],accounts:[],main:{start:0,from:today().slice(0,7)}});
+let migrated=false;
+const norm=d=>{const had=!!(d&&d.main);d=Object.assign(empty(),d);if(!had)migrated=true;d.goals.forEach(g=>{if(!Array.isArray(g.deposits)){g.deposits=[];g.start=+g.saved||0}delete g.saved;g.start=+g.start||0});d.accounts=Array.isArray(d.accounts)?d.accounts:[];d.accounts.forEach(a=>{if(!Array.isArray(a.deposits))a.deposits=[];a.start=+a.start||0});if(!d.main||typeof d.main!=='object')d.main={};d.main.start=+d.main.start||0;if(!/^\d{4}-\d{2}$/.test(d.main.from||''))d.main.from=today().slice(0,7);return d};
 const acctOf=v=>v.acct&&S.accounts.find(a=>a.id===v.acct);
 const savedOf=g=>Math.round((g.start+g.deposits.reduce((s,x)=>s+x.amount,0)-S.variable.filter(v=>v.acct===g.id).reduce((s,v)=>s+v.amount,0))*100)/100;
 let S=empty();
@@ -179,15 +189,17 @@ let tab='uebersicht',ym=today().slice(0,7),sub=null;
 let openSec={fix:true,var:true,inc:true,once:true};try{openSec=Object.assign(openSec,JSON.parse(localStorage.getItem('finanzen.ui')||'{}'))}catch(e){}
 document.addEventListener('toggle',e=>{const d=e.target;if(!d.dataset||!d.dataset.sec)return;openSec[d.dataset.sec]=d.open;try{localStorage.setItem('finanzen.ui',JSON.stringify(openSec))}catch(err){}},true);
 const monthly=it=>it.interval==='o'?0:it.amount*(INT[it.interval]||INT.m)[1];
-const incOf=it=>it.interval==='o'?(it.month===ym?it.amount:0):monthly(it);
+const incOf=(it,m)=>it.interval==='o'?(it.month===m?it.amount:0):monthly(it);
 const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 
-function calc(){
-  const inc=sum(S.income,incOf),fix=sum(S.fixed,monthly);
-  const vars=S.variable.filter(v=>v.date.startsWith(ym));
-  const vr=sum(vars,v=>v.amount),vrAcct=sum(vars.filter(acctOf),v=>v.amount),sav=sum([...S.goals,...S.accounts],g=>sum(g.deposits.filter(x=>x.src!=='other'&&x.src!=='transfer'&&x.date.startsWith(ym)),x=>x.amount));
+function calcFor(m){
+  const inc=sum(S.income,i=>incOf(i,m)),fix=sum(S.fixed,monthly);
+  const vars=S.variable.filter(v=>v.date.startsWith(m));
+  const vr=sum(vars,v=>v.amount),vrAcct=sum(vars.filter(acctOf),v=>v.amount),sav=sum([...S.goals,...S.accounts],g=>sum(g.deposits.filter(x=>x.src!=='other'&&x.src!=='transfer'&&x.date.startsWith(m)),x=>x.amount));
   return{inc,fix,vars,vr,vrAcct,sav,free:inc-fix-(vr-vrAcct)-sav};
 }
+const calc=()=>calcFor(ym);
+function mainBal(m){const f=S.main.from;if(m<f)return null;let t=S.main.start,k=f,n=0;while(k<=m&&n<600){t+=calcFor(k).free;k=shiftM(k,1);n++}return Math.round(t*100)/100}
 
 const V={
 uebersicht(){
@@ -210,7 +222,7 @@ uebersicht(){
     <div class="tile"><div>Variable Ausgaben</div><strong class="num">${fmt(c.vr)}</strong>${c.vrAcct?`<div style="font-size:12px">davon ${fmt(c.vrAcct)} von Konten</div>`:''}</div>
     <div class="tile"><div>Gespart (Monat)</div><strong class="num">${fmt(c.sav)}</strong></div>
   </div>
-  ${S.accounts.length?`<h2>Konten <span class="num">${fmt(sum(S.accounts,savedOf))}</span></h2><div class="rows compact">${S.accounts.map(a=>`<button class="row" type="button" data-act="opensub" data-sub="konten"><span class="t">${esc(a.name)}</span><span class="num ${savedOf(a)<0?'warn':''}">${fmt(savedOf(a))}</span></button>`).join('')}</div>`:''}
+  ${S.accounts.length?(()=>{const mb=mainBal(ym),rows=[...(mb===null?[]:[['Hauptkonto',mb]]),...S.accounts.map(a=>[a.name,savedOf(a)])];return `<h2>Konten <span class="num">${fmt(sum(rows,r=>r[1]))}</span></h2><div class="rows compact">${rows.map(r=>`<button class="row" type="button" data-act="opensub" data-sub="konten"><span class="t">${esc(r[0])}</span><span class="num ${r[1]<0?'warn':''}">${fmt(r[1])}</span></button>`).join('')}</div>`})():''}
   <h2>Nach Kategorie <span class="num">${c.inc?Math.round(c.vr/c.inc*100)+' % vom Einkommen':''}</span></h2>
   <div class="rows">${cl.length?cl.map(([k,v])=>`<div class="row" style="cursor:default"><div class="t">${esc(k)}<div class="bar"><i style="width:${(v/max*100).toFixed(1)}%"></i></div></div><span class="num">${fmt(v)}</span></div>`).join(''):'<div class="empty">In diesem Monat noch keine variablen Ausgaben.</div>'}</div>
   ${S.goals.length?`<h2>Sparziele</h2>${S.goals.map(goalCard).join('')}`:''}`;
@@ -279,27 +291,47 @@ function zieleHtml(){
   ${S.goals.length?S.goals.map(goalCard).join(''):'<div class="empty">Noch kein Sparziel, z. B. Urlaub, neues Auto.</div>'}
   <div class="btns"><button class="btn ghost" type="button" data-act="add-goal">+ Sparziel</button></div>`;
 }
+function pieHtml(items){
+  const pos=items.filter(i=>i.v>0),tot=sum(pos,i=>i.v);
+  if(!(tot>0))return '';
+  const R=90,C=100;let a=-Math.PI/2;
+  const sl=pos.map(it=>{const f=it.v/tot,a1=a+f*2*Math.PI;let el;
+    if(f>0.9999)el=`<circle cx="${C}" cy="${C}" r="${R}" fill="${it.col}"/>`;
+    else{const x0=C+R*Math.cos(a),y0=C+R*Math.sin(a),x1=C+R*Math.cos(a1),y1=C+R*Math.sin(a1);el=`<path d="M${C} ${C}L${x0.toFixed(2)} ${y0.toFixed(2)}A${R} ${R} 0 ${f>0.5?1:0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}Z" fill="${it.col}"/>`}
+    a=a1;return el}).join('');
+  const label='Verteilung: '+pos.map(i=>`${i.name} ${Math.round(i.v/tot*100)} %`).join(', ');
+  return `<div class="pie"><svg viewBox="0 0 200 200" role="img" aria-label="${esc(label)}"><g stroke="var(--bg)" stroke-width="2.5" stroke-linejoin="round">${sl}</g></svg></div>`;
+}
 function kontenHtml(){
-  if(!S.accounts.length)return `<div class="hero" style="margin-top:14px"><small>Mehrere Konten</small><div class="big" style="font-size:30px;margin-bottom:10px">Geld aufteilen</div>
+  const mb=mainBal(ym),from=S.main.from;
+  const items=[...(mb===null?[]:[{name:'Hauptkonto',v:mb,id:'main'}]),...S.accounts.map(a=>({name:a.name,v:savedOf(a),id:a.id}))].map((it,i)=>({...it,col:`var(--c${i%6+1})`}));
+  const col=id=>(items.find(i=>i.id===id)||{}).col||'var(--mute)';
+  const tot=sum(items,i=>i.v),pos=sum(items.filter(i=>i.v>0),i=>i.v);
+  const legend=`<div class="plegend">${items.map(it=>`<div><b style="background:${it.col}"></b><span class="t">${esc(it.name)}</span><span class="num ${it.v<0?'warn':''}">${fmt(it.v)}</span><span class="num pc">${it.v>0&&pos>0?Math.round(it.v/pos*100)+' %':''}</span></div>`).join('')}</div>`;
+  const mainCard=`<div class="goal acct"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;align-items:baseline"><strong><b class="dot" style="background:${col('main')}"></b>Hauptkonto</strong>${mb===null?`<span class="num" style="color:var(--mute)">ab ${esc(mName(from))}</span>`:`<span class="num bal ${mb<0?'warn':''}">${fmt(mb)}</span>`}</div>
+    <p class="hint" style="margin:6px 0 0">Hier kommen deine Einnahmen an, abzüglich Fixkosten, Ausgaben und Geld, das du auf Konten oder Sparziele schiebst. Gerechnet ab ${esc(mName(from))}.</p>
+    <div class="btns">${S.accounts.length?'<button class="btn" type="button" data-act="mainmove">Verschieben</button>':''}<button class="btn ghost" type="button" data-act="mainedit">Ändern</button></div></div>`;
+  const cards=S.accounts.map(a=>`<div class="goal acct"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;align-items:baseline"><strong><b class="dot" style="background:${col(a.id)}"></b>${esc(a.name)}</strong><span class="num bal ${savedOf(a)<0?'warn':''}">${fmt(savedOf(a))}</span></div>
+    <div class="btns"><button class="btn" type="button" data-act="deposit" data-kind="acct" data-id="${a.id}">Einzahlen</button><button class="btn ghost" type="button" data-act="transfer" data-id="${a.id}">Umbuchen</button><button class="btn ghost" type="button" data-act="edit-account" data-id="${a.id}">Ändern</button></div>${depList(a,'acct')}</div>`).join('');
+  const setup=`<div class="hero" style="margin-top:14px"><small>Mehrere Konten</small><div class="big" style="font-size:30px;margin-bottom:10px">Geld aufteilen</div>
     <p style="margin:0">Verteile dein Geld auf Konten mit eigenem Zweck, zum Beispiel Alltag, Notgroschen und Investitionen. Du schiebst Geld aus deinen Einnahmen dorthin oder buchst zwischen den Konten um.</p>
     <div class="btns"><button class="btn" type="button" data-act="setup3">3 Konten einrichten</button><button class="btn ghost" type="button" data-act="add-account">+ Eigenes Konto</button></div></div>`;
-  const tot=sum(S.accounts,savedOf),pos=sum(S.accounts,a=>Math.max(savedOf(a),0)),cols=['var(--fix)','var(--save)','var(--var)','var(--mute)'];
-  const dist=pos>0?`<div class="split" style="margin:2px 4px 6px" role="img" aria-label="Verteilung auf die Konten">${S.accounts.map((a,i)=>`<i style="width:${(Math.max(savedOf(a),0)/pos*100).toFixed(1)}%;background:${cols[i%4]}"></i>`).join('')}</div><div class="legend" style="margin:0 4px 12px">${S.accounts.map((a,i)=>`<span><b style="background:${cols[i%4]}"></b>${esc(a.name)} ${Math.round(Math.max(savedOf(a),0)/pos*100)} %</span>`).join('')}</div>`:'';
-  return `<h2>Konten <span class="num">Gesamt ${fmt(tot)}</span></h2>${dist}
-  ${S.accounts.map(a=>`<div class="goal acct"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;align-items:baseline"><strong>${esc(a.name)}</strong><span class="num bal ${savedOf(a)<0?'warn':''}">${fmt(savedOf(a))}</span></div>
-    <div class="btns"><button class="btn" type="button" data-act="deposit" data-kind="acct" data-id="${a.id}">Einzahlen</button><button class="btn ghost" type="button" data-act="transfer" data-id="${a.id}">Umbuchen</button><button class="btn ghost" type="button" data-act="edit-account" data-id="${a.id}">Ändern</button></div>${depList(a,'acct')}</div>`).join('')}
-  <div class="btns"><button class="btn ghost" type="button" data-act="add-account">+ Konto</button></div>`;
+  return `<h2>Konten <span class="num">Gesamt ${fmt(tot)}</span></h2>
+  ${S.accounts.length?`<div class="pwrap">${pieHtml(items)}${legend}</div>`:''}
+  ${mainCard}${S.accounts.length?cards+'<div class="btns"><button class="btn ghost" type="button" data-act="add-account">+ Konto</button></div>':setup}`;
 }
 function depList(g,kind){
-  const ex=kind==='acct'?S.variable.filter(v=>v.acct===g.id).map(v=>({id:'v'+v.id,date:v.date,amount:-v.amount,src:'exp',note:'Ausgabe: '+(v.name||v.cat)})):[];
+  const ex=kind==='acct'?S.variable.filter(v=>v.acct===g.id).map(v=>({id:'v'+v.id,vid:v.id,date:v.date,amount:-v.amount,src:'exp',note:'Ausgabe: '+(v.name||v.cat)})):[];
   const d=[...g.deposits,...ex].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
   if(!d.length&&!g.start)return '';
-  const lab=x=>x.src==='transfer'?esc(x.note||'Umbuchung'):x.src==='other'?esc(x.note||(x.amount<0?'Woanders hin':'Andere Quelle')):(x.amount<0?'Zurück ins freie Geld':'Aus Einnahmen');
-  const row=x=>`<div class="dep"><span class="t">${new Date(x.date).toLocaleDateString('de-DE',{day:'2-digit',month:'short',year:'numeric'})}<small>${lab(x)}</small></span><span class="num ${x.amount<0?'warn':''}">${x.amount>0?'+':''}${fmt(x.amount)}</span><button type="button" class="x" data-act="deldep" data-id="${g.id}" data-kind="${kind}" data-dep="${x.id}" aria-label="Eintrag löschen">×</button></div>`;
-  const rowx=x=>x.src==='exp'?`<div class="dep"><span class="t">${new Date(x.date).toLocaleDateString('de-DE',{day:'2-digit',month:'short',year:'numeric'})}<small>${esc(x.note)}</small></span><span class="num warn">${fmt(x.amount)}</span><span class="x"></span></div>`:row(x);
-  const startRow=g.start?`<div class="dep"><span class="t">${kind==='acct'?'Startguthaben':'Startbetrag'}</span><span class="num">${fmt(g.start)}</span><span class="x"></span></div>`:'';
+  const dt=x=>new Date(x.date).toLocaleDateString('de-DE',{day:'2-digit',month:'short',year:'numeric'});
+  const lab=x=>{if(x.src==='transfer'){const o=S.accounts.find(a=>a!==g&&a.deposits.some(y=>y.tid&&y.tid===x.tid));return o?(x.amount<0?'Umbuchung nach ':'Umbuchung von ')+esc(o.name):esc(x.note||'Umbuchung')}if(x.src==='other')return esc(x.note||(x.amount<0?'Woanders hin':'Andere Quelle'));return x.amount<0?'Zurück ins freie Geld':'Aus Einnahmen'};
+  const row=x=>x.src==='exp'
+    ?`<div class="dep"><button type="button" class="dm" data-act="edit-variable" data-id="${x.vid}"><span class="t">${dt(x)}<small>${esc(x.note)}</small></span><span class="num warn">${fmt(x.amount)}</span></button><span class="x"></span></div>`
+    :`<div class="dep"><button type="button" class="dm" data-act="editdep" data-id="${g.id}" data-kind="${kind}" data-dep="${x.id}"><span class="t">${dt(x)}<small>${lab(x)}</small></span><span class="num ${x.amount<0?'warn':''}">${x.amount>0?'+':''}${fmt(x.amount)}</span></button><button type="button" class="x" data-act="deldep" data-id="${g.id}" data-kind="${kind}" data-dep="${x.id}" aria-label="Eintrag löschen">×</button></div>`;
+  const startRow=g.start?`<div class="dep"><span class="t" style="padding:0">${kind==='acct'?'Startguthaben':'Startbetrag'}</span><span class="num">${fmt(g.start)}</span><span class="x"></span></div>`:'';
   const head=`${kind==='acct'?'Buchungen':'Einzahlungen'} (${d.length})`;
-  return d.length>4?`<details class="deps"><summary>${head}</summary>${d.map(rowx).join('')}${startRow}</details>`:`<div class="deps"><div class="dh">${head}</div>${d.map(rowx).join('')}${startRow}</div>`;
+  return d.length>4?`<details class="deps"><summary>${head}</summary>${d.map(row).join('')}${startRow}</details>`:`<div class="deps"><div class="dh">${head}</div>${d.map(row).join('')}${startRow}</div>`;
 }
 
 const intOpts=Object.entries(INT).map(([k,v])=>[k,v[0]]);
@@ -352,41 +384,70 @@ const DEMO=()=>({income:[{id:uid(),name:'Gehalt',amount:2850,interval:'m'},{id:u
   accounts:[{id:uid(),name:'Alltagskonto',start:420,deposits:[{id:uid(),date:ym+'-01',amount:300,src:'inc'}]},{id:uid(),name:'Notgroschen',start:2400,deposits:[{id:uid(),date:ym+'-01',amount:200,src:'inc'}]},{id:uid(),name:'Investitionen',start:1200,deposits:[{id:uid(),date:ym+'-02',amount:150,src:'inc'}]}]});
 
 
-function openDeposit(kind,id){
+const dfl=()=>ym===today().slice(0,7)?today():ym+'-01';
+function openDeposit(kind,id,depId){
   const g=(kind==='acct'?S.accounts:S.goals).find(x=>x.id===id);if(!g)return;
+  const dp=depId?g.deposits.find(x=>x.id===depId):null,out=!!dp&&dp.amount<0,oth=!!dp&&dp.src==='other';
   const what=kind==='acct'?'Konto':'Sparziel';
-  openSheet(`<h3>${esc(g.name)}</h3>
-    <div class="seg" role="radiogroup" aria-label="Richtung"><input type="radio" name="dir" id="dir1" value="in" checked><label for="dir1">Einzahlen</label><input type="radio" name="dir" id="dir2" value="out"><label for="dir2">Entnehmen</label></div>
+  openSheet(`<h3>${esc(g.name)}${dp?' <small style="font-weight:500;color:var(--mute);font-size:15px">· Eintrag bearbeiten</small>':''}</h3>
+    <div class="seg" role="radiogroup" aria-label="Richtung"><input type="radio" name="dir" id="dir1" value="in"${out?'':' checked'}><label for="dir1">Einzahlen</label><input type="radio" name="dir" id="dir2" value="out"${out?' checked':''}><label for="dir2">Entnehmen</label></div>
     <label id="srclbl" style="margin-top:16px"></label>
-    <div class="seg" role="radiogroup" aria-label="Quelle"><input type="radio" name="src" id="src1" value="inc" checked><label for="src1" id="l1"></label><input type="radio" name="src" id="src2" value="other"><label for="src2" id="l2"></label></div>
+    <div class="seg" role="radiogroup" aria-label="Quelle"><input type="radio" name="src" id="src1" value="inc"${oth?'':' checked'}><label for="src1" id="l1"></label><input type="radio" name="src" id="src2" value="other"${oth?' checked':''}><label for="src2" id="l2"></label></div>
     <p class="hint" id="srchint"></p>
-    <div id="notewrap" hidden><label for="dnote" id="notelbl"></label><input id="dnote" name="dnote" placeholder="z. B. Geschenk, Bonus, Erspartes" autocomplete="off"></div>
-    <label for="dep">Betrag</label><input id="dep" name="dep" inputmode="decimal" placeholder="0,00" value="${kind==='goal'&&g.rate?String(g.rate).replace('.',','):''}">
-    <label for="ddate">Datum</label><input id="ddate" name="ddate" type="date" value="${ym===today().slice(0,7)?today():ym+'-01'}">
-    <div class="err" id="ferr"></div><div class="btns"><button class="btn" type="submit">Buchen</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button></div>`,
+    <div id="notewrap" hidden><label for="dnote" id="notelbl"></label><input id="dnote" name="dnote" placeholder="z. B. Geschenk, Bonus, Erspartes" autocomplete="off" value="${esc(dp&&dp.note||'')}"></div>
+    <label for="dep">Betrag</label><input id="dep" name="dep" inputmode="decimal" placeholder="0,00" value="${dp?String(Math.abs(dp.amount)).replace('.',','):(kind==='goal'&&g.rate?String(g.rate).replace('.',','):'')}">
+    <label for="ddate">Datum</label><input id="ddate" name="ddate" type="date" value="${dp?dp.date:dfl()}">
+    <div class="err" id="ferr"></div><div class="btns"><button class="btn" type="submit">${dp?'Speichern':'Buchen'}</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button>${dp?`<button class="btn danger" type="button" data-act="deldep" data-id="${id}" data-kind="${kind}" data-dep="${dp.id}">Löschen</button>`:''}</div>`,
   fd=>{const raw=String(fd.get('dep')).trim(),v=parseMoney(raw.replace(/^[-−–]/,''));if(!(v>0))return 'Bitte einen Betrag eingeben.';
-    const out=fd.get('dir')==='out'||/^[-−–]/.test(raw),dt=String(fd.get('ddate'))||today(),src=fd.get('src')==='other'?'other':'inc',note=src==='other'?String(fd.get('dnote')||'').trim():'';
-    g.deposits.push({id:uid(),date:dt,amount:out?-v:v,src,...(note?{note}:{})});save()});
+    const o=fd.get('dir')==='out'||/^[-−–]/.test(raw),dt=String(fd.get('ddate'))||today(),src=fd.get('src')==='other'?'other':'inc',note=src==='other'?String(fd.get('dnote')||'').trim():'';
+    if(dp){dp.amount=o?-v:v;dp.date=dt;dp.src=src;if(note)dp.note=note;else delete dp.note}
+    else g.deposits.push({id:uid(),date:dt,amount:o?-v:v,src,...(note?{note}:{})});save()});
   const q=x=>form.querySelector(x);
-  const sync=()=>{const out=q('#dir2').checked,oth=q('#src2').checked;
-    q('#srclbl').textContent=out?'Wohin geht das Geld?':'Woher kommt das Geld?';q('#l1').textContent=out?'Zurück ins freie Geld':'Aus Einnahmen';q('#l2').textContent=out?'Woanders hin':'Andere Quelle';
-    q('#notelbl').textContent=out?'Verwendung (optional)':'Quelle (optional)';q('#notewrap').hidden=!oth;
-    q('#srchint').textContent=out?(oth?'Verändert dein frei verfügbares Geld nicht.':'Wird deinem frei verfügbaren Geld dieses Monats gutgeschrieben.'):(oth?`Zählt zum ${what}, verändert dein frei verfügbares Geld aber nicht.`:'Wird vom frei verfügbaren Geld dieses Monats abgezogen.')};
+  const sync=()=>{const o=q('#dir2').checked,ot=q('#src2').checked;
+    q('#srclbl').textContent=o?'Wohin geht das Geld?':'Woher kommt das Geld?';q('#l1').textContent=o?'Zurück ins freie Geld':'Aus Einnahmen';q('#l2').textContent=o?'Woanders hin':'Andere Quelle';
+    q('#notelbl').textContent=o?'Verwendung (optional)':'Quelle (optional)';q('#notewrap').hidden=!ot;
+    q('#srchint').textContent=o?(ot?'Verändert dein frei verfügbares Geld nicht.':'Wird deinem frei verfügbaren Geld dieses Monats gutgeschrieben.'):(ot?`Zählt zum ${what}, verändert dein frei verfügbares Geld aber nicht.`:'Wird vom frei verfügbaren Geld dieses Monats abgezogen.')};
   form.querySelectorAll('input[name=dir],input[name=src]').forEach(r=>r.addEventListener('change',sync));sync();
 }
-function openTransfer(id){
-  const from=S.accounts.find(x=>x.id===id),others=S.accounts.filter(x=>x.id!==id);if(!from)return;
-  if(!others.length)return openSheet(`<h3>Umbuchen</h3><p class="note" style="margin-top:8px">Zum Umbuchen brauchst du mindestens zwei Konten.</p><div class="btns"><button class="btn ghost" type="button" data-act="close">OK</button></div>`,()=>{});
-  openSheet(`<h3>Von „${esc(from.name)}“ umbuchen</h3>
-    <label for="to">Auf Konto</label><select id="to" name="to">${others.map(o=>`<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select>
-    <label for="tamt">Betrag</label><input id="tamt" name="tamt" inputmode="decimal" placeholder="0,00">
-    <label for="tdate">Datum</label><input id="tdate" name="tdate" type="date" value="${ym===today().slice(0,7)?today():ym+'-01'}">
+function openTransfer(id,depId){
+  let o=null,i=null;
+  if(depId){const leg=S.accounts.find(a=>a.id===id).deposits.find(x=>x.id===depId);
+    S.accounts.forEach(a=>a.deposits.forEach(x=>{if(leg.tid&&x.tid===leg.tid){if(x.amount<0)o={a,x};else i={a,x}}}));
+    if(!o||!i)return openSheet(`<h3>Umbuchung</h3><p class="note" style="margin-top:8px">Die Gegenbuchung fehlt, weil das andere Konto gelöscht wurde. Du kannst diese Buchung löschen.</p><div class="btns"><button class="btn danger" type="button" data-act="deldep" data-id="${id}" data-kind="acct" data-dep="${depId}">Löschen</button><button class="btn ghost" type="button" data-act="close">Schließen</button></div>`,()=>{})}
+  if(S.accounts.length<2)return openSheet(`<h3>Umbuchen</h3><p class="note" style="margin-top:8px">Zum Umbuchen brauchst du mindestens zwei Konten.</p><div class="btns"><button class="btn ghost" type="button" data-act="close">OK</button></div>`,()=>{});
+  const fromId=o?o.a.id:id,toId=i?i.a.id:(S.accounts.find(x=>x.id!==id)||{}).id;
+  const opts=sel=>S.accounts.map(a=>`<option value="${a.id}"${a.id===sel?' selected':''}>${esc(a.name)}</option>`).join('');
+  openSheet(`<h3>${o?'Umbuchung bearbeiten':'Umbuchen'}</h3>
+    <label for="from">Von Konto</label><select id="from" name="from">${opts(fromId)}</select>
+    <label for="to">Auf Konto</label><select id="to" name="to">${opts(toId)}</select>
+    <label for="tamt">Betrag</label><input id="tamt" name="tamt" inputmode="decimal" placeholder="0,00" value="${o?String(Math.abs(o.x.amount)).replace('.',','):''}">
+    <label for="tdate">Datum</label><input id="tdate" name="tdate" type="date" value="${o?o.x.date:dfl()}">
     <p class="hint">Verändert dein frei verfügbares Geld nicht.</p>
-    <div class="err" id="ferr"></div><div class="btns"><button class="btn" type="submit">Umbuchen</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button></div>`,
-  fd=>{const v=parseMoney(String(fd.get('tamt')).replace(/^[-−–]/,'')),to=S.accounts.find(x=>x.id===fd.get('to'));if(!(v>0)||!to)return 'Bitte einen Betrag eingeben.';
-    const dt=String(fd.get('tdate'))||today(),tid=uid();
-    from.deposits.push({id:uid(),date:dt,amount:-v,src:'transfer',note:'Umbuchung nach '+to.name,tid});
-    to.deposits.push({id:uid(),date:dt,amount:v,src:'transfer',note:'Umbuchung von '+from.name,tid});save()});
+    <div class="err" id="ferr"></div><div class="btns"><button class="btn" type="submit">${o?'Speichern':'Umbuchen'}</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button>${o?`<button class="btn danger" type="button" data-act="deldep" data-id="${id}" data-kind="acct" data-dep="${depId}">Löschen</button>`:''}</div>`,
+  fd=>{const v=parseMoney(String(fd.get('tamt')).replace(/^[-−–]/,'')),from=S.accounts.find(x=>x.id===fd.get('from')),to=S.accounts.find(x=>x.id===fd.get('to'));
+    if(!(v>0)||!from||!to)return 'Bitte einen Betrag eingeben.';if(from===to)return 'Bitte zwei verschiedene Konten wählen.';
+    const dt=String(fd.get('tdate'))||today();
+    if(o){o.a.deposits=o.a.deposits.filter(x=>x!==o.x);i.a.deposits=i.a.deposits.filter(x=>x!==i.x);Object.assign(o.x,{date:dt,amount:-v});Object.assign(i.x,{date:dt,amount:v});from.deposits.push(o.x);to.deposits.push(i.x)}
+    else{const tid=uid();from.deposits.push({id:uid(),date:dt,amount:-v,src:'transfer',tid});to.deposits.push({id:uid(),date:dt,amount:v,src:'transfer',tid})}
+    save()});
+}
+function openMain(){
+  openSheet(`<h3>Hauptkonto</h3><p class="note" style="margin-top:8px">Das Hauptkonto sammelt alles, was nach Fixkosten, Ausgaben und Verschiebungen übrig bleibt, gerechnet ab dem gewählten Monat.</p>
+    <label for="mstart">Startguthaben</label><input id="mstart" name="mstart" inputmode="decimal" placeholder="0,00" value="${S.main.start?String(S.main.start).replace('.',','):''}">
+    <label for="mfrom">Gerechnet ab Monat</label><input id="mfrom" name="mfrom" type="month" value="${S.main.from}">
+    <div class="err" id="ferr"></div><div class="btns"><button class="btn" type="submit">Speichern</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button></div>`,
+  fd=>{const raw=String(fd.get('mstart')).trim(),v=raw===''?0:parseMoney(raw);if(!(v>=0))return 'Bitte einen gültigen Betrag eingeben.';const m=String(fd.get('mfrom'));if(!/^\d{4}-\d{2}$/.test(m))return 'Bitte einen Monat wählen.';S.main.start=v;S.main.from=m;save()});
+}
+function openMainMove(){
+  if(!S.accounts.length)return;
+  openSheet(`<h3>Vom Hauptkonto verschieben</h3>
+    <label for="mto">Auf Konto</label><select id="mto" name="mto">${S.accounts.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>
+    <label for="mamt">Betrag</label><input id="mamt" name="mamt" inputmode="decimal" placeholder="0,00">
+    <label for="mdate">Datum</label><input id="mdate" name="mdate" type="date" value="${dfl()}">
+    <p class="hint">Wird vom frei verfügbaren Geld dieses Monats abgezogen.</p>
+    <div class="err" id="ferr"></div><div class="btns"><button class="btn" type="submit">Verschieben</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button></div>`,
+  fd=>{const v=parseMoney(String(fd.get('mamt')).replace(/^[-−–]/,'')),to=S.accounts.find(x=>x.id===fd.get('mto'));if(!(v>0)||!to)return 'Bitte einen Betrag eingeben.';
+    to.deposits.push({id:uid(),date:String(fd.get('mdate'))||today(),amount:v,src:'inc'});save()});
 }
 
 document.addEventListener('click',async e=>{
@@ -399,6 +460,9 @@ document.addEventListener('click',async e=>{
   if(a.startsWith('edit-'))return openForm(a.slice(5),id);
   if(a==='deposit')return openDeposit(b.dataset.kind==='acct'?'acct':'goal',id);
   if(a==='transfer')return openTransfer(id);
+  if(a==='editdep'){const kd=b.dataset.kind==='acct'?'acct':'goal',g=(kd==='acct'?S.accounts:S.goals).find(x=>x.id===id),dp=g&&g.deposits.find(x=>x.id===b.dataset.dep);if(!dp)return;return dp.src==='transfer'?openTransfer(id,dp.id):openDeposit(kd,id,dp.id)}
+  if(a==='mainedit')return openMain();
+  if(a==='mainmove')return openMainMove();
   if(a==='sub'){sub=b.dataset.sub;render();return}
   if(a==='opensub'){tab='ziele';sub=b.dataset.sub;render();window.scrollTo(0,0);return}
   if(a==='setup3'){if(!S.accounts.length){S.accounts=['Alltagskonto','Notgroschen','Investitionen'].map(n=>({id:uid(),name:n,start:0,deposits:[]}));save();sub='konten';render()}return}
@@ -428,7 +492,7 @@ async function tryUnlock(){
   busy=true;lerr.textContent='Prüfe …';
   try{const e=JSON.parse(localStorage.getItem(ENC));const salt=unb64(e.salt),key=await deriveKey(entry,salt);
     const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},key,unb64(e.ct));
-    S=norm(JSON.parse(new TextDecoder().decode(pt)));cryptoKey=key;encSalt=salt;pinLen=e.n||entry.length;locked=false;fails=0;showLock(false)}
+    S=norm(JSON.parse(new TextDecoder().decode(pt)));cryptoKey=key;encSalt=salt;pinLen=e.n||entry.length;locked=false;fails=0;if(migrated){migrated=false;save()}showLock(false)}
   catch(err){fails++;entry='';drawDots();
     if(fails>=5){waitUntil=Date.now()+30000;lerr.textContent='Zu viele Versuche – bitte 30 Sekunden warten.';pad.querySelectorAll('button').forEach(b=>b.disabled=true);setTimeout(()=>{pad.querySelectorAll('button').forEach(b=>b.disabled=false);lerr.textContent='';fails=0},30000)}
     else lerr.textContent='Falsche PIN.'}
@@ -447,7 +511,7 @@ function render(){
   document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===tab));
   document.getElementById('view').innerHTML=(storageOk||tab==='backup'?'':'<p class="note warn">Browser-Speicher nicht verfügbar – Einträge gehen beim Schließen verloren. Siehe „Mehr“.</p>')+V[tab]();
 }
-if(locked)showLock(true);else render();
+if(locked)showLock(true);else{render();if(migrated){migrated=false;save()}}
 }
 </script>
 </body>
