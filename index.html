@@ -75,6 +75,11 @@ h2 .num{font-weight:500}
 .seg input:focus-visible+label{outline:2px solid var(--blue2)}
 .hint{font-size:13px;color:var(--mute);margin:6px 2px 0}
 .dep .t small{display:block;font-size:12px;line-height:1.3}
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--zone);border-radius:14px;padding:4px;margin:6px 0 0}
+.seg2 button{border:0;background:none;font-family:inherit;font-size:14px;font-weight:600;color:var(--mute);min-height:40px;border-radius:11px;cursor:pointer}
+.seg2 button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.acct .btns{flex-wrap:nowrap}.acct .btns .btn{flex:1 1 0;padding:0 6px;font-size:14px}
+.bal{font-size:24px;font-weight:700;letter-spacing:-.02em}
 .deps{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}
 .deps summary,.deps .dh{font-size:13px;font-weight:600;color:var(--mute);padding:8px 0;cursor:pointer}
 .dep{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 0;font-size:14px;border-bottom:1px solid var(--line)}.dep:last-child{border-bottom:0}.dep .t{flex:1;color:var(--mute)}
@@ -121,7 +126,7 @@ main textarea{margin-top:10px}
   <button data-tab="uebersicht">Start</button>
   <button data-tab="ausgaben">Ausgaben</button>
   <button data-tab="einnahmen">Einnahmen</button>
-  <button data-tab="ziele">Ziele</button>
+  <button data-tab="ziele">Sparen</button>
   <button data-tab="backup">Mehr</button>
 </nav>
 <button class="fab" id="fab" aria-label="Ausgabe hinzufügen">+</button>
@@ -152,9 +157,10 @@ const shiftM=(ym,d)=>{const[y,m]=ym.split('-').map(Number);const t=new Date(y,m-
 const monthsBetween=(a,b)=>{const[ay,am]=a.split('-').map(Number),[by,bm]=b.split('-').map(Number);return(by-ay)*12+(bm-am)};
 
 let storageOk=true;
-const empty=()=>({income:[],fixed:[],variable:[],goals:[]});
-const norm=d=>{d=Object.assign(empty(),d);d.goals.forEach(g=>{if(!Array.isArray(g.deposits)){g.deposits=[];g.start=+g.saved||0}delete g.saved;g.start=+g.start||0});return d};
-const savedOf=g=>Math.round((g.start+g.deposits.reduce((s,x)=>s+x.amount,0))*100)/100;
+const empty=()=>({income:[],fixed:[],variable:[],goals:[],accounts:[]});
+const norm=d=>{d=Object.assign(empty(),d);d.goals.forEach(g=>{if(!Array.isArray(g.deposits)){g.deposits=[];g.start=+g.saved||0}delete g.saved;g.start=+g.start||0});d.accounts=Array.isArray(d.accounts)?d.accounts:[];d.accounts.forEach(a=>{if(!Array.isArray(a.deposits))a.deposits=[];a.start=+a.start||0});return d};
+const acctOf=v=>v.acct&&S.accounts.find(a=>a.id===v.acct);
+const savedOf=g=>Math.round((g.start+g.deposits.reduce((s,x)=>s+x.amount,0)-S.variable.filter(v=>v.acct===g.id).reduce((s,v)=>s+v.amount,0))*100)/100;
 let S=empty();
 const ENC='finanzen.enc';
 let cryptoKey=null,encSalt=null,pinLen=0,locked=false,hiddenAt=0;
@@ -169,7 +175,7 @@ const save=()=>{if(locked)return;saveChain=saveChain.then(async()=>{try{
 async function setPin(pin){encSalt=crypto.getRandomValues(new Uint8Array(16));cryptoKey=await deriveKey(pin,encSalt);pinLen=pin.length;save();render()}
 function removePin(){cryptoKey=null;encSalt=null;pinLen=0;save();render()}
 
-let tab='uebersicht',ym=today().slice(0,7);
+let tab='uebersicht',ym=today().slice(0,7),sub=null;
 let openSec={fix:true,var:true,inc:true,once:true};try{openSec=Object.assign(openSec,JSON.parse(localStorage.getItem('finanzen.ui')||'{}'))}catch(e){}
 document.addEventListener('toggle',e=>{const d=e.target;if(!d.dataset||!d.dataset.sec)return;openSec[d.dataset.sec]=d.open;try{localStorage.setItem('finanzen.ui',JSON.stringify(openSec))}catch(err){}},true);
 const monthly=it=>it.interval==='o'?0:it.amount*(INT[it.interval]||INT.m)[1];
@@ -179,31 +185,32 @@ const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 function calc(){
   const inc=sum(S.income,incOf),fix=sum(S.fixed,monthly);
   const vars=S.variable.filter(v=>v.date.startsWith(ym));
-  const vr=sum(vars,v=>v.amount),sav=sum(S.goals,g=>sum(g.deposits.filter(x=>x.src!=='other'&&x.date.startsWith(ym)),x=>x.amount));
-  return{inc,fix,vars,vr,sav,free:inc-fix-vr-sav};
+  const vr=sum(vars,v=>v.amount),vrAcct=sum(vars.filter(acctOf),v=>v.amount),sav=sum([...S.goals,...S.accounts],g=>sum(g.deposits.filter(x=>x.src!=='other'&&x.src!=='transfer'&&x.date.startsWith(ym)),x=>x.amount));
+  return{inc,fix,vars,vr,vrAcct,sav,free:inc-fix-(vr-vrAcct)-sav};
 }
 
 const V={
 uebersicht(){
   const c=calc();
-  if(!S.income.length&&!S.fixed.length&&!S.variable.length&&!S.goals.length)return `
+  if(!S.income.length&&!S.fixed.length&&!S.variable.length&&!S.goals.length&&!S.accounts.length)return `
     <div class="hero"><small>Noch leer</small><div class="big">Los geht's</div>
     <p style="margin:0">Trag zuerst dein Einkommen ein, dann deine Fixkosten. Variable Ausgaben fügst du jederzeit mit dem Plus unten rechts hinzu.</p>
     <div class="btns"><button class="btn" data-act="add-income" type="button">Einkommen eintragen</button><button class="btn ghost" data-act="demo" type="button">Beispieldaten ansehen</button></div></div>`;
-  const base=Math.max(c.inc,c.fix+c.vr+c.sav,1),pct=v=>(Math.max(v,0)/base*100).toFixed(1)+'%';
+  const base=Math.max(c.inc,c.fix+c.vr-c.vrAcct+c.sav,1),pct=v=>(Math.max(v,0)/base*100).toFixed(1)+'%';
   const cats={};c.vars.forEach(v=>cats[v.cat]=(cats[v.cat]||0)+v.amount);
   const cl=Object.entries(cats).sort((a,b)=>b[1]-a[1]),max=cl[0]?.[1]||1;
   return `<div class="hero"><small>Frei verfügbar im ${esc(mName(ym).split(' ')[0])}</small>
     <div class="big num ${c.free<0?'warn':''}">${fmt(c.free)}</div>
-    <div class="split" role="img" aria-label="Aufteilung des Einkommens"><i style="width:${pct(c.fix)};background:var(--fix)"></i><i style="width:${pct(c.vr)};background:var(--var)"></i><i style="width:${pct(c.sav)};background:var(--save)"></i></div>
+    <div class="split" role="img" aria-label="Aufteilung des Einkommens"><i style="width:${pct(c.fix)};background:var(--fix)"></i><i style="width:${pct(c.vr-c.vrAcct)};background:var(--var)"></i><i style="width:${pct(c.sav)};background:var(--save)"></i></div>
     <div class="legend"><span><b style="background:var(--fix)"></b>Fixkosten</span><span><b style="background:var(--var)"></b>Variabel</span><span><b style="background:var(--save)"></b>Sparen</span><span><b style="background:var(--zone)"></b>Frei</span></div>
     ${c.free<0?'<p class="warn" style="margin:12px 0 0;font-size:14px">Du gibst diesen Monat mehr aus, als reinkommt.</p>':''}</div>
   <div class="grid">
     <div class="tile"><div>Einnahmen</div><strong class="num">${fmt(c.inc)}</strong></div>
     <div class="tile"><div>Fixkosten</div><strong class="num">${fmt(c.fix)}</strong></div>
-    <div class="tile"><div>Variable Ausgaben</div><strong class="num">${fmt(c.vr)}</strong></div>
+    <div class="tile"><div>Variable Ausgaben</div><strong class="num">${fmt(c.vr)}</strong>${c.vrAcct?`<div style="font-size:12px">davon ${fmt(c.vrAcct)} von Konten</div>`:''}</div>
     <div class="tile"><div>Gespart (Monat)</div><strong class="num">${fmt(c.sav)}</strong></div>
   </div>
+  ${S.accounts.length?`<h2>Konten <span class="num">${fmt(sum(S.accounts,savedOf))}</span></h2><div class="rows compact">${S.accounts.map(a=>`<button class="row" type="button" data-act="opensub" data-sub="konten"><span class="t">${esc(a.name)}</span><span class="num ${savedOf(a)<0?'warn':''}">${fmt(savedOf(a))}</span></button>`).join('')}</div>`:''}
   <h2>Nach Kategorie <span class="num">${c.inc?Math.round(c.vr/c.inc*100)+' % vom Einkommen':''}</span></h2>
   <div class="rows">${cl.length?cl.map(([k,v])=>`<div class="row" style="cursor:default"><div class="t">${esc(k)}<div class="bar"><i style="width:${(v/max*100).toFixed(1)}%"></i></div></div><span class="num">${fmt(v)}</span></div>`).join(''):'<div class="empty">In diesem Monat noch keine variablen Ausgaben.</div>'}</div>
   ${S.goals.length?`<h2>Sparziele</h2>${S.goals.map(goalCard).join('')}`:''}`;
@@ -217,7 +224,7 @@ ausgaben(){
   return sec('fix','Fixkosten',fmt(c.fix)+' / Monat',fx.length,
     fx.length?fx.map(f=>`<button class="row" type="button" data-act="edit-fixed" data-id="${f.id}"><span class="t">${esc(f.name)}<small>${esc(f.cat)}${f.interval!=='m'?' · '+fmt(f.amount)+' '+INT[f.interval][0]:''}</small></span><span class="num">${fmt(monthly(f))}</span></button>`).join(''):'<div class="empty">Noch keine Fixkosten, z. B. Miete, Versicherungen, Abos.</div>','+ Fixkosten')
    +sec('var','Variable Ausgaben',fmt(c.vr),vs.length,
-    vs.length?vs.map(v=>`<button class="row" type="button" data-act="edit-variable" data-id="${v.id}"><span class="t">${esc(v.name||v.cat)}<small>${new Date(v.date).toLocaleDateString('de-DE',{day:'2-digit',month:'short'})} · ${esc(v.cat)}</small></span><span class="num">${fmt(v.amount)}</span></button>`).join(''):'<div class="empty">Keine Einträge im '+esc(mName(ym))+'.</div>','+ Variable Ausgabe');
+    vs.length?vs.map(v=>`<button class="row" type="button" data-act="edit-variable" data-id="${v.id}"><span class="t">${esc(v.name||v.cat)}<small>${new Date(v.date).toLocaleDateString('de-DE',{day:'2-digit',month:'short'})} · ${esc(v.cat)}${acctOf(v)?' · '+esc(acctOf(v).name):''}</small></span><span class="num">${fmt(v.amount)}</span></button>`).join(''):'<div class="empty">Keine Einträge im '+esc(mName(ym))+'.</div>','+ Variable Ausgabe');
 },
 einnahmen(){
   const reg=S.income.filter(i=>i.interval!=='o').sort((a,b)=>monthly(b)-monthly(a));
@@ -231,9 +238,8 @@ einnahmen(){
   <p class="note" style="margin-top:20px">Regelmäßige Beträge (z. B. jährlich) werden auf den Monat umgerechnet. Einmalige Einnahmen zählen nur in ihrem Monat.</p>`;
 },
 ziele(){
-  return `<h2>Sparziele <span class="num">${fmt(sum(S.goals,savedOf))} gespart</span></h2>
-  ${S.goals.length?S.goals.map(goalCard).join(''):'<div class="empty">Noch kein Sparziel, z. B. Notgroschen, Urlaub, neues Auto.</div>'}
-  <div class="btns"><button class="btn ghost" type="button" data-act="add-goal">+ Sparziel</button></div>`;
+  const cur=sub||(S.accounts.length?'konten':'ziele');
+  return `<div class="seg2" role="group" aria-label="Ansicht"><button type="button" data-act="sub" data-sub="konten" aria-pressed="${cur==='konten'}">Konten</button><button type="button" data-act="sub" data-sub="ziele" aria-pressed="${cur==='ziele'}">Sparziele</button></div>`+(cur==='konten'?kontenHtml():zieleHtml());
 },
 backup(){
   return `<h2>PIN-Sperre</h2>
@@ -266,22 +272,42 @@ function goalCard(g){
   return `<div class="goal"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;align-items:baseline"><strong>${esc(g.name)}</strong><span class="num">${fmt(sv)} <span style="color:var(--mute)">/ ${fmt(g.target)}</span></span></div>
   <div class="bar"><i style="width:${p.toFixed(1)}%"></i></div><p>${Math.round(p)} % · noch ${fmt(rest)}. ${info}</p>
   <div class="btns"><button class="btn" type="button" data-act="deposit" data-id="${g.id}">Einzahlen</button><button class="btn ghost" type="button" data-act="edit-goal" data-id="${g.id}">Bearbeiten</button></div>
-  ${depList(g)}</div>`;
+  ${depList(g,'goal')}</div>`;
 }
-function depList(g){
-  const d=[...g.deposits].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+function zieleHtml(){
+  return `<h2>Sparziele <span class="num">${fmt(sum(S.goals,savedOf))} gespart</span></h2>
+  ${S.goals.length?S.goals.map(goalCard).join(''):'<div class="empty">Noch kein Sparziel, z. B. Urlaub, neues Auto.</div>'}
+  <div class="btns"><button class="btn ghost" type="button" data-act="add-goal">+ Sparziel</button></div>`;
+}
+function kontenHtml(){
+  if(!S.accounts.length)return `<div class="hero" style="margin-top:14px"><small>Mehrere Konten</small><div class="big" style="font-size:30px;margin-bottom:10px">Geld aufteilen</div>
+    <p style="margin:0">Verteile dein Geld auf Konten mit eigenem Zweck, zum Beispiel Alltag, Notgroschen und Investitionen. Du schiebst Geld aus deinen Einnahmen dorthin oder buchst zwischen den Konten um.</p>
+    <div class="btns"><button class="btn" type="button" data-act="setup3">3 Konten einrichten</button><button class="btn ghost" type="button" data-act="add-account">+ Eigenes Konto</button></div></div>`;
+  const tot=sum(S.accounts,savedOf),pos=sum(S.accounts,a=>Math.max(savedOf(a),0)),cols=['var(--fix)','var(--save)','var(--var)','var(--mute)'];
+  const dist=pos>0?`<div class="split" style="margin:2px 4px 6px" role="img" aria-label="Verteilung auf die Konten">${S.accounts.map((a,i)=>`<i style="width:${(Math.max(savedOf(a),0)/pos*100).toFixed(1)}%;background:${cols[i%4]}"></i>`).join('')}</div><div class="legend" style="margin:0 4px 12px">${S.accounts.map((a,i)=>`<span><b style="background:${cols[i%4]}"></b>${esc(a.name)} ${Math.round(Math.max(savedOf(a),0)/pos*100)} %</span>`).join('')}</div>`:'';
+  return `<h2>Konten <span class="num">Gesamt ${fmt(tot)}</span></h2>${dist}
+  ${S.accounts.map(a=>`<div class="goal acct"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;align-items:baseline"><strong>${esc(a.name)}</strong><span class="num bal ${savedOf(a)<0?'warn':''}">${fmt(savedOf(a))}</span></div>
+    <div class="btns"><button class="btn" type="button" data-act="deposit" data-kind="acct" data-id="${a.id}">Einzahlen</button><button class="btn ghost" type="button" data-act="transfer" data-id="${a.id}">Umbuchen</button><button class="btn ghost" type="button" data-act="edit-account" data-id="${a.id}">Ändern</button></div>${depList(a,'acct')}</div>`).join('')}
+  <div class="btns"><button class="btn ghost" type="button" data-act="add-account">+ Konto</button></div>`;
+}
+function depList(g,kind){
+  const ex=kind==='acct'?S.variable.filter(v=>v.acct===g.id).map(v=>({id:'v'+v.id,date:v.date,amount:-v.amount,src:'exp',note:'Ausgabe: '+(v.name||v.cat)})):[];
+  const d=[...g.deposits,...ex].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
   if(!d.length&&!g.start)return '';
-  const row=x=>`<div class="dep"><span class="t">${new Date(x.date).toLocaleDateString('de-DE',{day:'2-digit',month:'short',year:'numeric'})}<small>${x.src==='other'?esc(x.note||'Andere Quelle'):'Aus Einnahmen'}</small></span><span class="num ${x.amount<0?'warn':''}">${x.amount>0?'+':''}${fmt(x.amount)}</span><button type="button" class="x" data-act="deldep" data-id="${g.id}" data-dep="${x.id}" aria-label="Einzahlung löschen">×</button></div>`;
-  const startRow=g.start?`<div class="dep"><span class="t">Startbetrag</span><span class="num">${fmt(g.start)}</span><span class="x"></span></div>`:'';
-  const head=`Einzahlungen (${d.length})`;
-  return d.length>4?`<details class="deps"><summary>${head}</summary>${d.map(row).join('')}${startRow}</details>`:`<div class="deps"><div class="dh">${head}</div>${d.map(row).join('')}${startRow}</div>`;
+  const lab=x=>x.src==='transfer'?esc(x.note||'Umbuchung'):x.src==='other'?esc(x.note||(x.amount<0?'Woanders hin':'Andere Quelle')):(x.amount<0?'Zurück ins freie Geld':'Aus Einnahmen');
+  const row=x=>`<div class="dep"><span class="t">${new Date(x.date).toLocaleDateString('de-DE',{day:'2-digit',month:'short',year:'numeric'})}<small>${lab(x)}</small></span><span class="num ${x.amount<0?'warn':''}">${x.amount>0?'+':''}${fmt(x.amount)}</span><button type="button" class="x" data-act="deldep" data-id="${g.id}" data-kind="${kind}" data-dep="${x.id}" aria-label="Eintrag löschen">×</button></div>`;
+  const rowx=x=>x.src==='exp'?`<div class="dep"><span class="t">${new Date(x.date).toLocaleDateString('de-DE',{day:'2-digit',month:'short',year:'numeric'})}<small>${esc(x.note)}</small></span><span class="num warn">${fmt(x.amount)}</span><span class="x"></span></div>`:row(x);
+  const startRow=g.start?`<div class="dep"><span class="t">${kind==='acct'?'Startguthaben':'Startbetrag'}</span><span class="num">${fmt(g.start)}</span><span class="x"></span></div>`:'';
+  const head=`${kind==='acct'?'Buchungen':'Einzahlungen'} (${d.length})`;
+  return d.length>4?`<details class="deps"><summary>${head}</summary>${d.map(rowx).join('')}${startRow}</details>`:`<div class="deps"><div class="dh">${head}</div>${d.map(rowx).join('')}${startRow}</div>`;
 }
 
 const intOpts=Object.entries(INT).map(([k,v])=>[k,v[0]]);
 const FORMS={
   income:{list:'income',title:'Einnahme',fields:[['name','Bezeichnung','text'],['amount','Betrag (netto)','money'],['interval','Rhythmus','select',[...intOpts,['o','einmalig']]],['month','Monat','month']],def:()=>({interval:'m',month:ym})},
   fixed:{list:'fixed',title:'Fixkosten',fields:[['name','Bezeichnung','text'],['amount','Betrag','money'],['interval','Rhythmus','select',intOpts],['cat','Kategorie','select',FIXCATS.map(c=>[c,c])]],def:()=>({interval:'m',cat:'Wohnen'})},
-  variable:{list:'variable',title:'Variable Ausgabe',fields:[['amount','Betrag','money'],['cat','Kategorie','select',VARCATS.map(c=>[c,c])],['name','Notiz (optional)','text'],['date','Datum','date']],def:()=>({cat:'Lebensmittel',date:ym===today().slice(0,7)?today():ym+'-01'})},
+  variable:{list:'variable',title:'Variable Ausgabe',fields:[['amount','Betrag','money'],['cat','Kategorie','select',VARCATS.map(c=>[c,c])],['name','Notiz (optional)','text'],['date','Datum','date'],['acct','Bezahlt von Konto','select',()=>[['','Kein Konto'],...S.accounts.map(a=>[a.id,a.name])]]],def:()=>({acct:'',cat:'Lebensmittel',date:ym===today().slice(0,7)?today():ym+'-01'})},
+  account:{list:'accounts',title:'Konto',fields:[['name','Bezeichnung','text'],['start','Startguthaben','money']],def:()=>({start:0,deposits:[]})},
   goal:{list:'goals',title:'Sparziel',fields:[['name','Bezeichnung','text'],['target','Zielbetrag','money'],['start','Startbetrag (schon gespart)','money'],['rate','Monatliche Sparrate','money'],['deadline','Zieldatum (optional)','month']],def:()=>({start:0,rate:0,deposits:[]})}
 };
 
@@ -294,7 +320,7 @@ function openForm(kind,id){
   const F=FORMS[kind],item=id?S[F.list].find(x=>x.id===id):F.def();
   const val=k=>item[k]??'';
   openSheet(`<h3>${F.title} ${id?'bearbeiten':'hinzufügen'}</h3>
-    ${F.fields.map(([k,l,t,o])=>`<div data-f="${k}"><label for="f_${k}">${l}</label>`+(t==='select'?`<select id="f_${k}" name="${k}">${o.map(([v,n])=>`<option value="${esc(v)}"${val(k)===v?' selected':''}>${esc(n)}</option>`).join('')}</select>`:`<input id="f_${k}" name="${k}" ${t==='money'?`inputmode="decimal" placeholder="0,00" value="${val(k)!==''?String(val(k)).replace('.',','):''}"`:`type="${t}" value="${esc(val(k))}"`} autocomplete="off">`)+'</div>').join('')}
+    ${F.fields.map(([k,l,t,o])=>`<div data-f="${k}"><label for="f_${k}">${l}</label>`+(t==='select'?`<select id="f_${k}" name="${k}">${(typeof o==='function'?o():o).map(([v,n])=>`<option value="${esc(v)}"${val(k)===v?' selected':''}>${esc(n)}</option>`).join('')}</select>`:`<input id="f_${k}" name="${k}" ${t==='money'?`inputmode="decimal" placeholder="0,00" value="${val(k)!==''?String(val(k)).replace('.',','):''}"`:`type="${t}" value="${esc(val(k))}"`} autocomplete="off">`)+'</div>').join('')}
     <div class="err" id="ferr"></div>
     <div class="btns"><button class="btn" type="submit">Speichern</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button>${id?'<button class="btn danger" type="button" data-act="del">Löschen</button>':''}</div>`,
   fd=>{
@@ -303,12 +329,13 @@ function openForm(kind,id){
     if('name' in o&&!o.name&&kind!=='variable')return 'Bitte eine Bezeichnung eingeben.';
     if(kind==='variable'&&!o.date)return 'Bitte ein Datum wählen.';
     if(kind==='income'){if(o.interval==='o'){if(!o.month)return 'Bitte den Monat wählen.'}else o.month=''}
-    if(id)Object.assign(item,o);else S[F.list].push({id:uid(),...(kind==='goal'?{deposits:[]}:{}),...o});
+    if(id)Object.assign(item,o);else S[F.list].push({id:uid(),...(kind==='goal'||kind==='account'?{deposits:[]}:{}),...o});
     if(kind==='variable')ym=o.date.slice(0,7);
     if(kind==='income'&&o.interval==='o')ym=o.month;
     save();
   });
   form.dataset.kind=kind;form.dataset.id=id||'';
+  if(kind==='variable'){const w=form.querySelector('[data-f=acct]');if(!S.accounts.length)w.hidden=true;else{const h=document.createElement('p');h.className='hint';w.appendChild(h);const sl=form.querySelector('#f_acct'),up=()=>{h.textContent=sl.value?'Wird vom Konto abgebucht, nicht vom frei verfügbaren Geld.':'Wird vom frei verfügbaren Geld abgezogen.'};sl.addEventListener('change',up);up()}}
   if(kind==='income'){const sel=form.querySelector('#f_interval'),w=form.querySelector('[data-f=month]');if(!item.month)form.querySelector('#f_month').value=ym;const up=()=>{w.hidden=sel.value!=='o'};sel.addEventListener('change',up);up()}
 }
 
@@ -321,7 +348,46 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.classList.con
 const DEMO=()=>({income:[{id:uid(),name:'Gehalt',amount:2850,interval:'m'},{id:uid(),name:'Weihnachtsgeld',amount:1200,interval:'y'}],
   fixed:[{id:uid(),name:'Miete warm',amount:980,interval:'m',cat:'Wohnen'},{id:uid(),name:'Strom',amount:62,interval:'m',cat:'Nebenkosten'},{id:uid(),name:'Handy & Internet',amount:55,interval:'m',cat:'Kommunikation'},{id:uid(),name:'Haftpflicht',amount:68,interval:'y',cat:'Versicherung'},{id:uid(),name:'Deutschlandticket',amount:58,interval:'m',cat:'Mobilität'},{id:uid(),name:'Streaming',amount:18,interval:'m',cat:'Abos'}],
   variable:[['Lebensmittel','Wocheneinkauf',84.3,3],['Restaurant','Pizza',27.5,6],['Lebensmittel','Markt',23.1,9],['Freizeit','Kino',24,12],['Shopping','Schuhe',89.9,14],['Lebensmittel','Wocheneinkauf',71.65,16],['Gesundheit','Apotheke',12.4,18]].map(([cat,name,amount,d])=>({id:uid(),cat,name,amount,date:ym+'-'+String(d).padStart(2,'0')})),
-  goals:[{id:uid(),name:'Notgroschen',target:6000,start:1900,rate:250,deadline:'',deposits:[{id:uid(),date:shiftM(ym,-1)+'-28',amount:250},{id:uid(),date:ym+'-01',amount:250}]},{id:uid(),name:'Urlaub',target:1500,start:500,rate:100,deadline:shiftM(ym,8),deposits:[{id:uid(),date:ym+'-02',amount:100}]}]});
+  goals:[{id:uid(),name:'Notgroschen',target:6000,start:1900,rate:250,deadline:'',deposits:[{id:uid(),date:shiftM(ym,-1)+'-28',amount:250},{id:uid(),date:ym+'-01',amount:250}]},{id:uid(),name:'Urlaub',target:1500,start:500,rate:100,deadline:shiftM(ym,8),deposits:[{id:uid(),date:ym+'-02',amount:100}]}],
+  accounts:[{id:uid(),name:'Alltagskonto',start:420,deposits:[{id:uid(),date:ym+'-01',amount:300,src:'inc'}]},{id:uid(),name:'Notgroschen',start:2400,deposits:[{id:uid(),date:ym+'-01',amount:200,src:'inc'}]},{id:uid(),name:'Investitionen',start:1200,deposits:[{id:uid(),date:ym+'-02',amount:150,src:'inc'}]}]});
+
+
+function openDeposit(kind,id){
+  const g=(kind==='acct'?S.accounts:S.goals).find(x=>x.id===id);if(!g)return;
+  const what=kind==='acct'?'Konto':'Sparziel';
+  openSheet(`<h3>${esc(g.name)}</h3>
+    <div class="seg" role="radiogroup" aria-label="Richtung"><input type="radio" name="dir" id="dir1" value="in" checked><label for="dir1">Einzahlen</label><input type="radio" name="dir" id="dir2" value="out"><label for="dir2">Entnehmen</label></div>
+    <label id="srclbl" style="margin-top:16px"></label>
+    <div class="seg" role="radiogroup" aria-label="Quelle"><input type="radio" name="src" id="src1" value="inc" checked><label for="src1" id="l1"></label><input type="radio" name="src" id="src2" value="other"><label for="src2" id="l2"></label></div>
+    <p class="hint" id="srchint"></p>
+    <div id="notewrap" hidden><label for="dnote" id="notelbl"></label><input id="dnote" name="dnote" placeholder="z. B. Geschenk, Bonus, Erspartes" autocomplete="off"></div>
+    <label for="dep">Betrag</label><input id="dep" name="dep" inputmode="decimal" placeholder="0,00" value="${kind==='goal'&&g.rate?String(g.rate).replace('.',','):''}">
+    <label for="ddate">Datum</label><input id="ddate" name="ddate" type="date" value="${ym===today().slice(0,7)?today():ym+'-01'}">
+    <div class="err" id="ferr"></div><div class="btns"><button class="btn" type="submit">Buchen</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button></div>`,
+  fd=>{const raw=String(fd.get('dep')).trim(),v=parseMoney(raw.replace(/^[-−–]/,''));if(!(v>0))return 'Bitte einen Betrag eingeben.';
+    const out=fd.get('dir')==='out'||/^[-−–]/.test(raw),dt=String(fd.get('ddate'))||today(),src=fd.get('src')==='other'?'other':'inc',note=src==='other'?String(fd.get('dnote')||'').trim():'';
+    g.deposits.push({id:uid(),date:dt,amount:out?-v:v,src,...(note?{note}:{})});save()});
+  const q=x=>form.querySelector(x);
+  const sync=()=>{const out=q('#dir2').checked,oth=q('#src2').checked;
+    q('#srclbl').textContent=out?'Wohin geht das Geld?':'Woher kommt das Geld?';q('#l1').textContent=out?'Zurück ins freie Geld':'Aus Einnahmen';q('#l2').textContent=out?'Woanders hin':'Andere Quelle';
+    q('#notelbl').textContent=out?'Verwendung (optional)':'Quelle (optional)';q('#notewrap').hidden=!oth;
+    q('#srchint').textContent=out?(oth?'Verändert dein frei verfügbares Geld nicht.':'Wird deinem frei verfügbaren Geld dieses Monats gutgeschrieben.'):(oth?`Zählt zum ${what}, verändert dein frei verfügbares Geld aber nicht.`:'Wird vom frei verfügbaren Geld dieses Monats abgezogen.')};
+  form.querySelectorAll('input[name=dir],input[name=src]').forEach(r=>r.addEventListener('change',sync));sync();
+}
+function openTransfer(id){
+  const from=S.accounts.find(x=>x.id===id),others=S.accounts.filter(x=>x.id!==id);if(!from)return;
+  if(!others.length)return openSheet(`<h3>Umbuchen</h3><p class="note" style="margin-top:8px">Zum Umbuchen brauchst du mindestens zwei Konten.</p><div class="btns"><button class="btn ghost" type="button" data-act="close">OK</button></div>`,()=>{});
+  openSheet(`<h3>Von „${esc(from.name)}“ umbuchen</h3>
+    <label for="to">Auf Konto</label><select id="to" name="to">${others.map(o=>`<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select>
+    <label for="tamt">Betrag</label><input id="tamt" name="tamt" inputmode="decimal" placeholder="0,00">
+    <label for="tdate">Datum</label><input id="tdate" name="tdate" type="date" value="${ym===today().slice(0,7)?today():ym+'-01'}">
+    <p class="hint">Verändert dein frei verfügbares Geld nicht.</p>
+    <div class="err" id="ferr"></div><div class="btns"><button class="btn" type="submit">Umbuchen</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button></div>`,
+  fd=>{const v=parseMoney(String(fd.get('tamt')).replace(/^[-−–]/,'')),to=S.accounts.find(x=>x.id===fd.get('to'));if(!(v>0)||!to)return 'Bitte einen Betrag eingeben.';
+    const dt=String(fd.get('tdate'))||today(),tid=uid();
+    from.deposits.push({id:uid(),date:dt,amount:-v,src:'transfer',note:'Umbuchung nach '+to.name,tid});
+    to.deposits.push({id:uid(),date:dt,amount:v,src:'transfer',note:'Umbuchung von '+from.name,tid});save()});
+}
 
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-act],[data-tab]');if(!b)return;
@@ -331,17 +397,13 @@ document.addEventListener('click',async e=>{
   if(a==='del'){const k=form.dataset.kind,fid=form.dataset.id;return confirmSheet('Eintrag wirklich löschen?','Löschen',()=>{const L=FORMS[k].list;S[L]=S[L].filter(x=>x.id!==fid);save()})}
   if(a.startsWith('add-'))return openForm(a.slice(4));
   if(a.startsWith('edit-'))return openForm(a.slice(5),id);
-  if(a==='deposit'){const g=S.goals.find(x=>x.id===id);openSheet(`<h3>In „${esc(g.name)}“ einzahlen</h3>
-    <label>Woher kommt das Geld?</label>
-    <div class="seg" role="radiogroup"><input type="radio" name="src" id="src1" value="inc" checked><label for="src1">Aus Einnahmen</label><input type="radio" name="src" id="src2" value="other"><label for="src2">Andere Quelle</label></div>
-    <p class="hint" id="srchint">Wird vom frei verfügbaren Geld dieses Monats abgezogen.</p>
-    <div id="notewrap" hidden><label for="dnote">Quelle (optional)</label><input id="dnote" name="dnote" placeholder="z. B. Geschenk, Bonus, Erspartes" autocomplete="off"></div>
-    <label for="dep">Betrag (negativ = entnehmen)</label><input id="dep" name="dep" inputmode="decimal" value="${g.rate?String(g.rate).replace('.',','):''}">
-    <label for="ddate">Datum</label><input id="ddate" name="ddate" type="date" value="${ym===today().slice(0,7)?today():ym+'-01'}">
-    <div class="err" id="ferr"></div><div class="btns"><button class="btn" type="submit">Buchen</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button></div>`,
-    fd=>{const s=String(fd.get('dep')).trim(),neg=s.startsWith('-'),v=parseMoney(s.replace(/^-/,''));if(!v)return 'Bitte einen Betrag eingeben.';const dt=String(fd.get('ddate'))||today();const src=fd.get('src')==='other'?'other':'inc';const note=src==='other'?String(fd.get('dnote')||'').trim():'';g.deposits.push({id:uid(),date:dt,amount:neg?-v:v,src,...(note?{note}:{})});save()});
-    form.querySelectorAll('input[name=src]').forEach(r=>r.addEventListener('change',()=>{const o=form.querySelector('#src2').checked;form.querySelector('#notewrap').hidden=!o;form.querySelector('#srchint').textContent=o?'Zählt zum Sparziel, verändert dein frei verfügbares Geld aber nicht.':'Wird vom frei verfügbaren Geld dieses Monats abgezogen.'}));return}
-  if(a==='deldep'){const g=S.goals.find(x=>x.id===id),dp=g&&g.deposits.find(x=>x.id===b.dataset.dep);if(!dp)return;return confirmSheet(`Einzahlung über ${fmt(dp.amount)} vom ${new Date(dp.date).toLocaleDateString('de-DE')} löschen?`,'Löschen',()=>{g.deposits=g.deposits.filter(x=>x!==dp);save()})}
+  if(a==='deposit')return openDeposit(b.dataset.kind==='acct'?'acct':'goal',id);
+  if(a==='transfer')return openTransfer(id);
+  if(a==='sub'){sub=b.dataset.sub;render();return}
+  if(a==='opensub'){tab='ziele';sub=b.dataset.sub;render();window.scrollTo(0,0);return}
+  if(a==='setup3'){if(!S.accounts.length){S.accounts=['Alltagskonto','Notgroschen','Investitionen'].map(n=>({id:uid(),name:n,start:0,deposits:[]}));save();sub='konten';render()}return}
+  if(a==='deldep'){const L=b.dataset.kind==='acct'?S.accounts:S.goals,g=L.find(x=>x.id===id),dp=g&&g.deposits.find(x=>x.id===b.dataset.dep);if(!dp)return;const tr=dp.src==='transfer'&&dp.tid,dt=new Date(dp.date).toLocaleDateString('de-DE');
+    return confirmSheet(tr?`Umbuchung über ${fmt(Math.abs(dp.amount))} vom ${dt} löschen? Beide Buchungen werden entfernt.`:`Eintrag über ${fmt(dp.amount)} vom ${dt} löschen?`,'Löschen',()=>{if(tr)S.accounts.forEach(x=>{x.deposits=x.deposits.filter(y=>y.tid!==dp.tid)});else g.deposits=g.deposits.filter(x=>x!==dp);save()})}
   if(a==='setpin')return openSheet(`<h3>${cryptoKey?'Neue PIN':'PIN festlegen'}</h3><p class="note" style="margin-top:8px">4 bis 6 Ziffern. Wenn du die PIN vergisst, sind die Daten nicht wiederherstellbar – nur über ein Backup.</p><label for="p1">PIN</label><input id="p1" name="p1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6"><label for="p2">PIN wiederholen</label><input id="p2" name="p2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6"><div class="err" id="ferr"></div><div class="btns"><button class="btn" type="submit">Speichern</button><button class="btn ghost" type="button" data-act="close">Abbrechen</button></div>`,fd=>{const p=String(fd.get('p1')),q=String(fd.get('p2'));if(!/^\d{4,6}$/.test(p))return 'Die PIN muss aus 4 bis 6 Ziffern bestehen.';if(p!==q)return 'Die beiden PINs stimmen nicht überein.';setPin(p)});
   if(a==='rmpin')return confirmSheet('PIN entfernen? Die Daten werden dann wieder unverschlüsselt gespeichert.','Entfernen',removePin);
   if(a==='forgot')return confirmSheet('Ohne PIN lassen sich die Daten nicht entschlüsseln. Alles löschen und neu anfangen?','Alles löschen',()=>{locked=false;cryptoKey=null;pinLen=0;S=empty();try{localStorage.removeItem(ENC)}catch(e){}save();showLock(false)});
