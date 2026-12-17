@@ -81,6 +81,7 @@ h2 .num{font-weight:500}
 .seg2 button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .acct .btns{flex-wrap:nowrap}.acct .btns .btn{flex:1 1 0;padding:0 6px;font-size:14px}
 .dm{flex:1;min-width:0;display:flex;align-items:center;gap:10px;background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer;min-height:44px}.dm:active{opacity:.55}
+.rows.pwrap{--pie-gap:var(--card)}
 .pwrap{display:flex;flex-direction:column;align-items:center;gap:14px;margin:6px 0 16px}
 .pie svg{width:min(190px,56vw);height:auto;display:block}
 .plegend{width:100%;display:grid;gap:2px}
@@ -222,7 +223,7 @@ uebersicht(){
     <div class="tile"><div>Variable Ausgaben</div><strong class="num">${fmt(c.vr)}</strong>${c.vrAcct?`<div style="font-size:12px">davon ${fmt(c.vrAcct)} von Konten</div>`:''}</div>
     <div class="tile"><div>Gespart (Monat)</div><strong class="num">${fmt(c.sav)}</strong></div>
   </div>
-  ${S.accounts.length?(()=>{const mb=mainBal(ym),rows=[...(mb===null?[]:[['Hauptkonto',mb]]),...S.accounts.map(a=>[a.name,savedOf(a)])];return `<h2>Konten <span class="num">${fmt(sum(rows,r=>r[1]))}</span></h2><div class="rows compact">${rows.map(r=>`<button class="row" type="button" data-act="opensub" data-sub="konten"><span class="t">${esc(r[0])}</span><span class="num ${r[1]<0?'warn':''}">${fmt(r[1])}</span></button>`).join('')}</div>`})():''}
+  ${S.accounts.length?(()=>{const it=kontoItems();return `<h2>Konten <span class="num">Gesamt ${fmt(sum(it,r=>r.v))}</span></h2><div class="rows pwrap" style="padding:16px;cursor:pointer;margin:0" data-act="opensub" data-sub="konten">${pieHtml(it)}${legendHtml(it)}</div>`})():''}
   <h2>Nach Kategorie <span class="num">${c.inc?Math.round(c.vr/c.inc*100)+' % vom Einkommen':''}</span></h2>
   <div class="rows">${cl.length?cl.map(([k,v])=>`<div class="row" style="cursor:default"><div class="t">${esc(k)}<div class="bar"><i style="width:${(v/max*100).toFixed(1)}%"></i></div></div><span class="num">${fmt(v)}</span></div>`).join(''):'<div class="empty">In diesem Monat noch keine variablen Ausgaben.</div>'}</div>
   ${S.goals.length?`<h2>Sparziele</h2>${S.goals.map(goalCard).join('')}`:''}`;
@@ -300,14 +301,22 @@ function pieHtml(items){
     else{const x0=C+R*Math.cos(a),y0=C+R*Math.sin(a),x1=C+R*Math.cos(a1),y1=C+R*Math.sin(a1);el=`<path d="M${C} ${C}L${x0.toFixed(2)} ${y0.toFixed(2)}A${R} ${R} 0 ${f>0.5?1:0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}Z" fill="${it.col}"/>`}
     a=a1;return el}).join('');
   const label='Verteilung: '+pos.map(i=>`${i.name} ${Math.round(i.v/tot*100)} %`).join(', ');
-  return `<div class="pie"><svg viewBox="0 0 200 200" role="img" aria-label="${esc(label)}"><g stroke="var(--bg)" stroke-width="2.5" stroke-linejoin="round">${sl}</g></svg></div>`;
+  return `<div class="pie"><svg viewBox="0 0 200 200" role="img" aria-label="${esc(label)}"><g stroke="var(--pie-gap,var(--bg))" stroke-width="2.5" stroke-linejoin="round">${sl}</g></svg></div>`;
+}
+function kontoItems(){
+  const mb=mainBal(ym);
+  return [...(mb===null?[]:[{name:'Hauptkonto',v:mb,id:'main'}]),...S.accounts.map(a=>({name:a.name,v:savedOf(a),id:a.id}))].map((it,i)=>({...it,col:`var(--c${i%6+1})`}));
+}
+function legendHtml(items){
+  const pos=sum(items.filter(i=>i.v>0),i=>i.v);
+  return `<div class="plegend">${items.map(it=>`<div><b style="background:${it.col}"></b><span class="t">${esc(it.name)}</span><span class="num ${it.v<0?'warn':''}">${fmt(it.v)}</span><span class="num pc">${it.v>0&&pos>0?Math.round(it.v/pos*100)+' %':''}</span></div>`).join('')}</div>`;
 }
 function kontenHtml(){
   const mb=mainBal(ym),from=S.main.from;
-  const items=[...(mb===null?[]:[{name:'Hauptkonto',v:mb,id:'main'}]),...S.accounts.map(a=>({name:a.name,v:savedOf(a),id:a.id}))].map((it,i)=>({...it,col:`var(--c${i%6+1})`}));
+  const items=kontoItems();
   const col=id=>(items.find(i=>i.id===id)||{}).col||'var(--mute)';
   const tot=sum(items,i=>i.v),pos=sum(items.filter(i=>i.v>0),i=>i.v);
-  const legend=`<div class="plegend">${items.map(it=>`<div><b style="background:${it.col}"></b><span class="t">${esc(it.name)}</span><span class="num ${it.v<0?'warn':''}">${fmt(it.v)}</span><span class="num pc">${it.v>0&&pos>0?Math.round(it.v/pos*100)+' %':''}</span></div>`).join('')}</div>`;
+  const legend=legendHtml(items);
   const mainCard=`<div class="goal acct"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;align-items:baseline"><strong><b class="dot" style="background:${col('main')}"></b>Hauptkonto</strong>${mb===null?`<span class="num" style="color:var(--mute)">ab ${esc(mName(from))}</span>`:`<span class="num bal ${mb<0?'warn':''}">${fmt(mb)}</span>`}</div>
     <p class="hint" style="margin:6px 0 0">Hier kommen deine Einnahmen an, abzüglich Fixkosten, Ausgaben und Geld, das du auf Konten oder Sparziele schiebst. Gerechnet ab ${esc(mName(from))}.</p>
     <div class="btns">${S.accounts.length?'<button class="btn" type="button" data-act="mainmove">Verschieben</button>':''}<button class="btn ghost" type="button" data-act="mainedit">Ändern</button></div></div>`;
